@@ -8,7 +8,9 @@ fail() {
 
 if [[ ${1:-} == --help ]]; then
   printf '%s\n' 'Usage: check-qrl-archive.sh ARCHIVE_RPC REFERENCE_RPC [MAX_LAG_BLOCKS] [TRACE_BLOCK_HEX]' \
-    'QRL_MAX_HEAD_AGE_SECONDS defaults to 300. Set it to 0 to disable the reference timestamp check.'
+    'QRL_MAX_HEAD_AGE_SECONDS defaults to 300. Set it to 0 to disable the reference timestamp check.' \
+    'Set QRL_INDEX_DIR to the chain-specific index directory to check indexed height against the reference head.' \
+    'QRL_MAX_INDEX_LAG_BLOCKS defaults to 24.'
   exit 0
 fi
 
@@ -18,11 +20,31 @@ reference=$2
 max_lag=${3:-12}
 trace_block=${4:-}
 max_age=${QRL_MAX_HEAD_AGE_SECONDS:-300}
+index_dir=${QRL_INDEX_DIR:-}
+max_index_lag=${QRL_MAX_INDEX_LAG_BLOCKS:-24}
 [[ -n $archive && -n $reference && ${archive%/} != "${reference%/}" ]] || fail 'Provide distinct archive and reference RPC URLs.'
 [[ $max_lag =~ ^[0-9]{1,8}$ && $max_age =~ ^[0-9]{1,8}$ ]] || fail 'Lag and head age limits must be nonnegative decimal integers of at most eight digits.'
+[[ $max_index_lag =~ ^[0-9]{1,8}$ ]] || fail 'The index lag limit must be a nonnegative decimal integer of at most eight digits.'
 [[ -z $trace_block || $trace_block =~ ^0x(0|[1-9a-fA-F][0-9a-fA-F]{0,14})$ ]] || fail 'The trace block must be a hexadecimal RPC block quantity.'
 max_lag=$((10#$max_lag))
 max_age=$((10#$max_age))
+max_index_lag=$((10#$max_index_lag))
+
+indexed_height() {
+  local path name end height=-1
+  shopt -s nullglob
+  # Address lookups use finalized chunks and staging. Unripe files do not count.
+  for path in "$index_dir"/finalized/*.bin "$index_dir"/staging/*.txt; do
+    [[ -f $path && -r $path ]] || continue
+    name=${path##*/}
+    if [[ $name =~ ^[0-9]{1,15}-([0-9]{1,15})\.(bin|txt)$ ]]; then
+      end=$((10#${BASH_REMATCH[1]}))
+      if (( end > height )); then height=$end; fi
+    fi
+  done
+  (( height >= 0 )) || fail "No readable finalized or staging chunks in $index_dir."
+  printf '%s\n' "$height"
+}
 
 rpc() {
   local endpoint=$1 method=$2 params=${3:-'[]'} request reply
@@ -84,4 +106,14 @@ if [[ -n $trace_block ]]; then
     || fail "Block $trace_block returned no usable transaction traces."
 fi
 
-printf 'QRL archive healthy: archive %s, reference %s, matching block %s.\n' "$archive_height" "$reference_height" "$check_height"
+index_summary=''
+if [[ -n $index_dir ]]; then
+  index_height=$(indexed_height) || exit 1
+  index_lag=$((reference_height > index_height ? reference_height - index_height : 0))
+  (( index_lag <= max_index_lag )) \
+    || fail "Index is $index_lag blocks behind the reference (indexed $index_height, reference $reference_height, limit $max_index_lag)."
+  index_summary=", indexed $index_height ($index_lag blocks behind)"
+fi
+
+printf 'QRL archive healthy: archive %s, reference %s, matching block %s%s.\n' \
+  "$archive_height" "$reference_height" "$check_height" "$index_summary"

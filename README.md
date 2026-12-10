@@ -7,6 +7,7 @@
 Install Go 1.26.5 or newer. Build from the `qrlb/` source directory included in this repository:
 
 ~~~sh
+mkdir -p bin
 (cd qrlb && go build -o ../bin/qrlb .)
 ~~~
 
@@ -35,6 +36,9 @@ bin/qrlb state --chain qrl --call --calldata "balanceOf($HOLDER)" "$CONTRACT" la
 ~~~
 
 ## Verification
+
+Run `bash scripts/test-all.sh` to compile the Go test packages and run the QRL regression cases. Legacy upstream integration fixtures are not part of that check. Build and runtime require no Git submodules. The optional goMaker submodule is retained for work on the generator templates.
+
 
 The fork was tested against a private QRL v2.0 devnet and an archive replay. Tests covered 64-byte addresses and hashes, QRVM contract calls, historical traces and balances, and lookups in a finalized local appearance chunk. Public-network operation and a deployed QRL Unchained Index registry have not been verified. Use `qrlb scrape` to build a local index.
 

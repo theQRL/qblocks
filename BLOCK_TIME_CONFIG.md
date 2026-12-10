@@ -1,80 +1,14 @@
-# Block Time Configuration
+# QRL block time configuration
 
-This document describes the block time configuration system introduced to fix issue #3974 where timestamps on Optimism (and other chains) were incorrect due to hardcoded Ethereum mainnet block times.
-
-## Problem
-
-Previously, TrueBlocks used hardcoded values (13 or 13.3 seconds) for block time calculations across all chains. This caused incorrect timestamp-to-block conversions for chains with different block times like Optimism (2 seconds), Polygon (2 seconds), etc.
-
-## Solution
-
-### 1. Configuration Structure
-
-Added a `blockTime` field to the `ChainGroup` structure in `pkg/configtypes/chain_group.go`:
-
-```go
-type ChainGroup struct {
-    // ... existing fields ...
-    BlockTime float64 `json:"blockTime" toml:"blockTime,omitempty"`
-    // ... rest of fields ...
-}
-```
-
-### 2. Block Time Helper
-
-Created `pkg/config/blocktime.go` with:
-- Default block times for known chains
-- `GetBlockTime(chain string)` function that:
-  - First checks configuration file
-  - Falls back to known defaults
-  - Uses Ethereum mainnet (13s) as ultimate fallback
-
-### 3. Updated Calculations
-
-Updated hardcoded values in:
-- `pkg/tslib/tsdb.go`: Line 100
-- `pkg/identifiers/resolve.go`: Line 201
-
-Both now use `config.GetBlockTime(chain)` instead of hardcoded values.
-
-### 4. Configuration
-
-Add block times to your `qblocks.toml`:
+Set `blockTime` in the chain’s section of `qblocks.toml` to the network’s `SECONDS_PER_SLOT`. The current Qrysm mainnet preset uses 60-second slots and 128 slots per epoch. On a deployed network, verify the actual setting through its consensus config or the beacon node’s `/qrl/v1/config/spec` response. [Qrysm mainnet preset](https://github.com/theQRL/qrysm/blob/main/config/params/mainnet_config.go)
 
 ```toml
-[chains.mainnet]
-blockTime = 13.0
+[chains.qrl]
+blockTime = 60.0
 
-[chains.optimism]
-blockTime = 2.0
-
-[chains.polygon]
-blockTime = 2.0
+# Private devnet configured with six-second slots.
+[chains.qrl-local]
+blockTime = 6.0
 ```
 
-## Default Block Times
-
-| Chain | Block Time (seconds) |
-|-------|---------------------|
-| Ethereum Mainnet | 13.0 |
-| Optimism | 2.0 |
-| Polygon | 2.0 |
-| BSC | 3.0 |
-| Gnosis | 5.0 |
-| Arbitrum | 0.25 |
-| Base | 2.0 |
-| Avalanche | 2.0 |
-| zkSync Era | 1.0 |
-
-See `pkg/config/blocktime.go` for the complete list.
-
-## Testing
-
-Run tests with:
-```bash
-go test ./pkg/config/blocktime_test.go
-```
-
-## Migration
-
-No action required for existing installations. The system will use defaults if `blockTime` is not configured.
+Keep the rest of the chain configuration, including the RPC provider and chain ID. The setting is used for time-based estimates. Missed slots can make the observed interval between blocks longer. See the [archive node guide](ARCHIVE-NODE.md#5-configure-qblocks-and-build-the-index) for the full chain entry.

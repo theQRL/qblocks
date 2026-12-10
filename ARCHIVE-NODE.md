@@ -128,10 +128,10 @@ Existing installations can rename `trueBlocks.toml` to `qblocks.toml` in place. 
 
 For an isolated configuration, create a directory, put `qblocks.toml` there, and set `XDG_CONFIG_HOME` to that directory. To index genesis prefunds, add `config/qrl-local/allocs.csv` beneath it. Use the header `address,balance` and decimal balances in the smallest denomination. After a genesis reset, start with fresh cache and index directories and update the health check’s historical trace block.
 
-Use persistent storage for the configuration and index. For example, place this TOML file at `$HOME/.local/share/trueblocks-qrl/qblocks.toml` and run the following commands from the qblocks checkout. Substitute a known historical transaction-bearing block and one of its addresses.
+Use persistent storage for the configuration and index. For example, place this TOML file at `$HOME/.local/share/qblocks/qblocks.toml` and run the following commands from the qblocks checkout. Substitute a known historical transaction-bearing block and one of its addresses.
 
 ~~~sh
-export XDG_CONFIG_HOME="$HOME/.local/share/trueblocks-qrl"
+export XDG_CONFIG_HOME="$HOME/.local/share/qblocks"
 bin/qrlb status --chain qrl-local
 bin/qrlb blocks --chain qrl-local --traces 5
 bin/qrlb scrape --chain qrl-local
@@ -148,14 +148,14 @@ mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user"
 install -m 0755 bin/qrlb "$HOME/.local/bin/qrlb"
 ~~~
 
-Save the following as `~/.config/systemd/user/qrl-trueblocks-scrape.service`. Match its chain and configuration directory to the preceding section.
+Save the following as `~/.config/systemd/user/qblocks-scrape.service`. Match its chain and configuration directory to the preceding section.
 
 ~~~ini
 [Unit]
 Description=qblocks appearance indexer
 
 [Service]
-Environment=XDG_CONFIG_HOME=%h/.local/share/trueblocks-qrl
+Environment=XDG_CONFIG_HOME=%h/.local/share/qblocks
 ExecStart=%h/.local/bin/qrlb scrape --chain qrl-local
 Restart=always
 RestartSec=15s
@@ -166,8 +166,8 @@ WantedBy=default.target
 
 ~~~sh
 systemctl --user daemon-reload
-systemctl --user enable --now qrl-trueblocks-scrape.service
-journalctl --user -u qrl-trueblocks-scrape.service -f
+systemctl --user enable --now qblocks-scrape.service
+journalctl --user -u qblocks-scrape.service -f
 ~~~
 
 For startup at boot and operation after logout, an administrator can run `sudo loginctl enable-linger "$USER"` for the account running the service. [systemd loginctl documentation](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html)
@@ -178,8 +178,8 @@ Run the explorer on the machine that holds the index. Set these values in the ex
 QRLB_BIN=/home/qrl/.local/bin/qrlb
 QRL_CHAIN=qrl-local
 QRL_RPC_URL=http://192.168.1.21:8545
-TB_CONFIG_HOME=/home/qrl/.local/share/trueblocks-qrl
-TB_TRACE_CONFIG_HOME=/home/qrl/.local/share/trueblocks-qrl
+TB_CONFIG_HOME=/home/qrl/.local/share/qblocks
+TB_TRACE_CONFIG_HOME=/home/qrl/.local/share/qblocks
 ~~~
 
 `QRL_RPC_URL` points to the live execution RPC. The explorer uses it for the live head and recent transactions. The TOML in this example points to the archive at `192.168.1.20`, so the scraper and trace queries use the archive. With a single node, use its archive RPC for both roles.
@@ -195,7 +195,7 @@ Watch the scraper logs as the index catches up. Compare the newest finalized chu
 
 Run these commands with the same `XDG_CONFIG_HOME` as the service. An empty address result is inconclusive when the relevant blocks are beyond the index’s coverage.
 
-## 7. Monitor archive health with cron
+## 7. Monitor archive and index health with cron
 
 Run [the archive health check](scripts/check-qrl-archive.sh) from the machine that needs the archive RPC. Give it the archive URL and a **separate live RPC** on the same chain. The check compares chain IDs and head heights, checks the archive’s sync status, and compares block hashes two blocks below the lower head. It also checks that the reference head is recent, so two stalled nodes at the same height do not pass indefinitely.
 
@@ -205,14 +205,20 @@ scripts/check-qrl-archive.sh http://192.168.1.20:8545 http://192.168.1.21:8545 1
 
 The third argument defaults to 12 blocks. Choose a tolerance that fits the network’s block production and RPC latency. The optional fourth argument is a historical, transaction-bearing block in hex. Set it to a block you can trace successfully when provisioning the archive. `QRL_MAX_HEAD_AGE_SECONDS` defaults to 300. Adjust it for the network’s cadence, or use zero for a deliberately paused chain.
 
-Example crontab entry with a five-minute interval. Replace the checkout path and endpoints. The command exits nonzero and writes a reason to stderr on failure. With cron mail delivery configured, redirecting stdout suppresses routine success reports and leaves failures available for mail.
+To check the index as well, set `QRL_INDEX_DIR` to the chain-specific directory containing `finalized/` and `staging/`. Use the resolved `indexPath` from `qrlb status --chain qrl-local` with the scraper’s configuration. Run this combined check as a user who can read that directory, on the indexer host or a machine where the directory is mounted.
+
+The check compares the highest finalized or staged block with the live RPC head. The default allowed index lag is 24 blocks. Set `QRL_MAX_INDEX_LAG_BLOCKS` to allow for your scraper’s poll interval, normal archive lag and consolidation. A missing index or lag beyond the limit exits nonzero. Unripe files do not count toward indexed coverage.
+
+Example crontab entry with a five-minute interval. Replace the paths and RPC endpoints. With cron mail configured, redirect stdout to suppress routine successes while keeping errors available for mail.
 
 ~~~cron
 MAILTO=ops@example.com
+QRL_INDEX_DIR=/home/qrl/.local/share/qblocks/unchained/qrl-local
+QRL_MAX_INDEX_LAG_BLOCKS=24
 */5 * * * * /home/qrl/qblocks/scripts/check-qrl-archive.sh http://192.168.1.20:8545 http://192.168.1.21:8545 12 0x5 >/dev/null
 ~~~
 
-This check covers the archive RPC. Monitor scraper logs and index progress separately, since a healthy archive can coexist with a stopped indexer.
+For a split setup like the devnet, run the combined job on the host that owns the index, even when the archive and live RPC run in a VM. Keep the clocks on both hosts synchronized so the reference head age check is meaningful. If the index falls behind, check the scraper service logs and verify that it is following the same archive and chain as the health check.
 
 ## Optional: Rebuild an archive by replaying blocks
 

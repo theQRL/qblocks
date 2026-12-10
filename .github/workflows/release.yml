@@ -14,10 +14,10 @@ jobs:
       - name: Fetch All Tags
         run: git fetch --tags --force --prune
       - name: Setup Go
-        uses: actions/setup-go@v1
+        uses: actions/setup-go@v5
         with:
-          # Go Version
-          go-version: '1.25.1'
+          go-version-file: qrlb/go.mod
+          cache-dependency-path: qrlb/go.sum
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v2
         with:

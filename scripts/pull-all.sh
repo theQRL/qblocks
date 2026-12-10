@@ -71,10 +71,7 @@ print_status "Repository root: $(pwd)"
 
 # Array of repositories to update
 repos=(
-    "./build:build"
-    "./sdk:sdk"  
-    "./examples:examples"
-    "./khedra:khedra"
+    "./:qblocks"
 )
 
 # Track success/failure

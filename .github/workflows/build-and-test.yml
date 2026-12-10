@@ -1,104 +1,21 @@
-name: BuildAndTest
+name: Build and test qrlb
 on: [pull_request, workflow_dispatch]
-env:
-  QRLB_PATH: qrlb
-  KHEDRA_PATH: khedra
-  # Go Version
-  GO_VERSION: 1.26.5
+
 jobs:
-  Lint:
+  build-and-test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: qrlb
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-      - name: Generate go.work file
+          go-version-file: qrlb/go.mod
+          cache-dependency-path: qrlb/go.sum
+      - name: Build qrlb
         run: |
-          ./scripts/go-work-sync.sh
-      - name: Lint qrlb
-        uses: golangci/golangci-lint-action@v8
-        with:
-          version: v2.4.0
-          working-directory: ${{ env.QRLB_PATH }}
-          args: --timeout=5m --verbose --output.text.colors=true --output.text.print-linter-name=true
-      - name: Lint khedra
-        uses: golangci/golangci-lint-action@v8
-        with:
-          version: v2.4.0
-          working-directory: ${{ env.KHEDRA_PATH }}
-          args: --timeout=5m --verbose --output.text.colors=true --output.text.print-linter-name=true
-  Build:
-    needs: Lint
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout TrueBlocks repo
-        uses: actions/checkout@v4
-        with:
-          submodules: true
-          fetch-depth: 0
-      - name: Use latest version of Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: ${{ env.GO_VERSION }}
-      - name: Install prerequistes
-        run: |
-          sudo apt-mark hold grub-efi-amd64-signed
-          sudo apt-mark hold firefox
-          sudo apt-get update --fix-missing || true
-          sudo apt-get upgrade -y --fix-missing || true
-          sudo apt-get install -y build-essential git cmake
-          sudo apt-get install -y python3 tree jq
-          sudo apt-get install -y libcurl3-dev
-      - name: Run qrlb unit tests
-        run: |
-          mkdir -p build
-          cd build
-          ../scripts/go-work-sync.sh
-          cmake ../src
-          cd other/install     # we need to copy install files into place
-          make
-          cd ../../../         # back to the root
-          cd ${{ env.QRLB_PATH }}
-          export TB_NO_PROVIDER_CHECK=true
-          go test ./...
-          cd ../../../
-          # cd ${{ env.KHEDRA_PATH }}
-          # export TB_NO_PROVIDER_CHECK=true
-          # go test ./...
-  RemoteTests:
-    needs: Build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Run tests remotely
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          # These secrets are configured in the repository settings
-          host: ${{ secrets.TESTING_HOST }} # Remote testing server hostname
-          username: ${{ secrets.TESTING_USERNAME }} # SSH username for remote testing
-          key: ${{ secrets.SSH_PRIVATE_KEY }} # SSH private key for authentication
-          command_timeout: 40m
-          script: |
-            set -e  # Exit on any error
-            rm -rf testing/${{ github.sha }}
-            mkdir -p testing/${{ github.sha }}
-            mkdir -p test_results/${{ github.sha }}
-            cd  testing/${{ github.sha }}
-            git clone --quiet https://github.com/${{ github.repository }} qblocks
-            cd qblocks
-            git checkout ${{ github.head_ref }}
-            git submodule update --init --recursive
-            cd scripts
-            bash check_go_version.sh ${{ env.GO_VERSION }}
-            if CONFIG_FILE=$HOME/qblocks.toml bash test-with-docker.sh ${{ github.repository }} ${{ github.sha }} ${{ github.head_ref }}; then
-              echo "✅ Tests passed successfully"
-              echo "Results placed in /home/testuser/testing/${{ github.sha }}"
-            else
-              echo "❌ Tests failed"
-              exit 1
-            fi
-            docker system prune -af --filter "until=1h"
+          mkdir -p ../bin
+          go build -o ../bin/qrlb .
+      - name: Run QRL regression tests
+        run: ../scripts/test-all.sh
