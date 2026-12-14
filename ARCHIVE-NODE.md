@@ -10,6 +10,10 @@ Obtain the execution genesis or built-in network preset, consensus genesis, cons
 
 The private devnet and archive replay were verified with [go-qrl e45bdc6](https://github.com/theQRL/go-qrl/commit/e45bdc6ad71edabc696646c9d308ef385d1a3578) and [Qrysm c206e42](https://github.com/theQRL/qrysm/commit/c206e42c454f10f96ee44e092d450d9ca2e68199). Public-network sync was not tested with this pair.
 
+## QRL v2.0 RC1 Testnet
+
+Use the operator-supplied RC1 `genesis.json`, `genesis.ssz`, and `config.yaml` together with the network's execution bootnodes and consensus bootstrap nodes. Both the execution chain ID and network ID are `32382` (`0x7e7e`). Use `blockTime = 60.0` in qblocks for its 60-second slots. A dedicated chain key such as `qrl-rc1-testnet` and a fresh index directory keep the testnet index separate from private development chains. Verify the archive's chain ID before starting the scraper. A read-only archive follows the existing validators and can serve the explorer's live and historical queries.
+
 ## 1. Build the clients
 
 Clone the clients on the node host, then check out the versions specified for your network before building.
